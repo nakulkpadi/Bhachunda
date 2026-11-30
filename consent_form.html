@@ -517,16 +517,12 @@
                 <input type="text" id="in_khata" placeholder="e.g. 558">
             </div>
             <div class="form-group">
-                <label>H.A.S. (Format: e.g. 1.60.57 or 2.50.70)</label>
-                <input type="text" id="in_has" placeholder="e.g. 1.60.57" oninput="convertLandArea()">
+                <label>H.A.S. (e.g. 1.14.59 or 1-14-59)</label>
+                <input type="text" id="in_has" placeholder="e.g. 1.14.59" oninput="convertLandArea()">
             </div>
             <div class="form-group">
                 <label>Acres (Auto-calculated)</label>
                 <input type="text" id="in_acres" placeholder="Auto-calculated" readonly style="background-color: #e9ecef;">
-            </div>
-            <div class="form-group">
-                <label>Guntha (Auto-calculated)</label>
-                <input type="text" id="in_guntha" placeholder="Auto-calculated" readonly style="background-color: #e9ecef;">
             </div>
             <div class="form-group">
                 <label>Village English</label>
@@ -944,28 +940,28 @@
         }
     };
 
+    // Convert hectares, ares and square metres for the form and print templates.
+    function calculateLandArea(value) {
+        const parts = String(value || '').trim().match(/^(\d+)([.-])(\d{1,2})\2(\d{1,2})$/);
+        if (!parts) return null;
+
+        const squareMetres = Number(parts[1]) * 10000 + Number(parts[3]) * 100 + Number(parts[4]);
+        if (!Number.isSafeInteger(squareMetres)) return null;
+
+        const decimalAcres = squareMetres / 4047;
+        // Keep the existing whole-acre and guntha fields in saved records.
+        const totalGuntha = Math.round(decimalAcres * 40);
+        return {
+            squareMetres,
+            decimalAcres: decimalAcres.toFixed(2),
+            acres: String(Math.floor(totalGuntha / 40)),
+            guntha: String(totalGuntha % 40)
+        };
+    }
+
     window.convertLandArea = function() {
-        const hasVal = document.getElementById('in_has').value.trim();
-        if (!hasVal) {
-            document.getElementById('in_acres').value = '';
-            document.getElementById('in_guntha').value = '';
-            return;
-        }
-
-        const parts = hasVal.split('.');
-        if (parts.length === 3) {
-            const h = parseFloat(parts[0]) || 0;
-            const a = parseFloat(parts[1]) || 0;
-            const s = parseFloat(parts[2]) || 0;
-
-            const totalSqm = (h * 10000) + (a * 100) + s;
-            const totalAcres = totalSqm / 4046.8564224;
-            const acres = Math.floor(totalAcres);
-            const guntha = Math.round((totalAcres - acres) * 40);
-
-            document.getElementById('in_acres').value = acres;
-            document.getElementById('in_guntha').value = guntha;
-        }
+        const area = calculateLandArea(document.getElementById('in_has').value);
+        document.getElementById('in_acres').value = area?.decimalAcres ?? '';
     };
 
     window.populatePrintDocument = function(data) {
@@ -973,14 +969,9 @@
         document.querySelectorAll('.out_survey').forEach(el => el.textContent = data.surveyNo || '');
         document.querySelectorAll('.out_khata').forEach(el => el.textContent = data.khataNo || '');
         document.querySelectorAll('.out_has').forEach(el => el.textContent = data.has || '');
-        // Show the area units specified in the uploaded consent letter.
-        const areaParts = String(data.has || '').trim().split('.');
-        const validArea = areaParts.length === 3 && areaParts.every(part => /^\d+$/.test(part));
-        const totalSqm = validArea ? Number(areaParts[0]) * 10000 + Number(areaParts[1]) * 100 + Number(areaParts[2]) : null;
-        document.querySelectorAll('.out_sqm').forEach(el => el.textContent = totalSqm === null ? '________' : totalSqm.toLocaleString('en-IN'));
-        document.querySelectorAll('.out_acres_decimal').forEach(el => el.textContent = totalSqm === null ? '________' : (totalSqm / 4046.8564224).toFixed(4));
-        document.querySelectorAll('.out_acres').forEach(el => el.textContent = data.acres || '');
-        document.querySelectorAll('.out_guntha').forEach(el => el.textContent = data.guntha || '');
+        const area = calculateLandArea(data.has);
+        document.querySelectorAll('.out_sqm').forEach(el => el.textContent = area ? area.squareMetres.toLocaleString('en-IN') : '________');
+        document.querySelectorAll('.out_acres_decimal').forEach(el => el.textContent = area?.decimalAcres ?? '________');
         document.querySelectorAll('.out_v_en').forEach(el => el.textContent = data.villageEn || '');
         document.querySelectorAll('.out_v_gu').forEach(el => el.textContent = data.villageGu || '');
         document.querySelectorAll('.out_taluka').forEach(el => el.textContent = data.taluka || '');
@@ -1007,8 +998,7 @@
         const surveyNo = document.getElementById('in_survey').value.trim();
         const khataNo = document.getElementById('in_khata').value.trim();
         const has = document.getElementById('in_has').value.trim();
-        const acres = document.getElementById('in_acres').value.trim();
-        const guntha = document.getElementById('in_guntha').value.trim();
+        const area = calculateLandArea(has);
         const villageEn = document.getElementById('in_village_en').value;
         const villageGu = document.getElementById('in_village_gu').value;
         const taluka = document.getElementById('in_taluka').value.trim();
@@ -1031,8 +1021,8 @@
             surveyNo,
             khataNo,
             has,
-            acres,
-            guntha,
+            acres: area?.acres ?? '',
+            guntha: area?.guntha ?? '',
             villageEn,
             villageGu,
             taluka,
@@ -1076,8 +1066,7 @@
         document.getElementById('in_survey').value = record.surveyNo || '';
         document.getElementById('in_khata').value = record.khataNo || '';
         document.getElementById('in_has').value = record.has || '';
-        document.getElementById('in_acres').value = record.acres || '';
-        document.getElementById('in_guntha').value = record.guntha || '';
+        convertLandArea();
         document.getElementById('in_village_en').value = record.villageEn || 'Bhavanipur';
         document.getElementById('in_village_gu').value = record.villageGu || 'ભવાનીપર';
         document.getElementById('in_taluka').value = record.taluka || 'Abdasa';
@@ -1122,14 +1111,16 @@
             if (input.value.trim()) owners.push(input.value.trim());
         });
 
+        const has = document.getElementById('in_has').value.trim();
+        const area = calculateLandArea(has);
         const updatedData = {
             id: recordId,
             dateGenerated: document.getElementById('in_date').value,
             surveyNo: document.getElementById('in_survey').value.trim(),
             khataNo: document.getElementById('in_khata').value.trim(),
-            has: document.getElementById('in_has').value.trim(),
-            acres: document.getElementById('in_acres').value.trim(),
-            guntha: document.getElementById('in_guntha').value.trim(),
+            has,
+            acres: area?.acres ?? '',
+            guntha: area?.guntha ?? '',
             villageEn: document.getElementById('in_village_en').value,
             villageGu: document.getElementById('in_village_gu').value,
             taluka: document.getElementById('in_taluka').value.trim(),
