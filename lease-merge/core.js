@@ -77,7 +77,7 @@ function validate(d){const errors=[];
  if(!Number.isInteger(num(d.pages))||num(d.pages)<1)errors.push('Folio pages must be a positive whole number.');
  if(d.advanceTotal===''||!Number.isFinite(num(d.advanceTotal))||num(d.advanceTotal)<0)errors.push('Enter verified total advance.');
  if(!d.advanceWordsEn.trim()||!d.advanceWordsGu.trim())errors.push('Enter advance amount in words in both languages.');
- let gross=0;d.payments.forEach((p,i)=>{if(!d.owners[+p.owner])errors.push(`Payment ${i+1}: select a recipient.`);
+ let gross=0;d.payments.forEach((p,i)=>{if(p.owner===''||!Number.isInteger(Number(p.owner))||!d.owners[+p.owner])errors.push(`Payment ${i+1}: select a recipient.`);
   for(const k of ['42','43','45'])if(p[k]===''||!Number.isFinite(num(p[k]))||num(p[k])<0)errors.push(`Payment ${i+1}: check amount ${k}; enter 0 explicitly if zero.`);
   if(Math.abs(num(p['42'])-num(p['43'])-num(p['45']))>.011)errors.push(`Payment ${i+1}: gross − TDS must equal net paid.`);
   if(!p['44']?.trim()||!p['46']?.trim())errors.push(`Payment ${i+1}: enter bank and payment reference.`);gross+=num(p['42']);});

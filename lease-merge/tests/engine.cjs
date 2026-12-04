@@ -16,6 +16,7 @@ const C=w.LeaseCore,buffer=p=>{const b=fs.readFileSync(p);return b.buffer.slice(
  d.payments=[{owner:'0','42':'239800','43':'0','44':'TEST-UTR','45':'239800','46':'TEST BANK','47':''}];
  assert.equal(C.validate(d).length,0,C.validate(d).join('\n'));
  const wrongArea=structuredClone(d);wrongArea.fields['26']='૦.૮૮.૦૩';assert(C.validate(wrongArea).some(x=>x.includes('H.Are.Sq.m differ')));
+ const unassigned=structuredClone(d);unassigned.payments[0].owner='';assert(C.validate(unassigned).some(x=>x.includes('select a recipient')));
  const bad=structuredClone(d);bad.payments[0]['45']='200000';assert(C.validate(bad).some(x=>x.includes('gross − TDS')));
  const calc=C.schedule(1,110000,90);assert.equal(calc.rows.length,30);assert.equal(calc.rows[0].net,0);assert.equal(calc.rows[1].net,0);assert.equal(calc.average,calc.total/(359/12));assert.equal(calc.stampRounded%10,0);
  const map=JSON.parse(fs.readFileSync(path.join(base,'template-map.json')));const template=buffer(process.argv[3]);
