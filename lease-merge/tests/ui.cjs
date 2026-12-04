@@ -1,0 +1,13 @@
+const {JSDOM}=require('jsdom');const fs=require('fs'),path=require('path'),assert=require('assert/strict');
+const root=path.resolve(__dirname,'..');const dom=new JSDOM(fs.readFileSync(root+'/index.html','utf8'),{runScripts:'outside-only',url:'https://example.test'});const w=dom.window;
+w.JSZip=require('../../lease-deed/jszip.min.js');w.eval(fs.readFileSync(root+'/core.js','utf8'));w.eval(fs.readFileSync(root+'/app.js','utf8'));
+(async()=>{const b=fs.readFileSync(process.argv[2]);const file={size:b.length,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)};
+ await w.document.getElementById('excel').onchange({target:{files:[file]}});
+ assert.equal(w.document.querySelectorAll('#sheet option').length,3);assert.equal(w.document.getElementById('workspace').hidden,false);
+ const select=w.document.getElementById('survey');select.value='Bhavanipar / 604';select.onchange();assert.equal(w.document.querySelectorAll('.owner').length,3);assert.equal(w.document.querySelectorAll('.payment').length,1);
+ w.document.getElementById('addOwner').click();assert.equal(w.document.querySelectorAll('.owner').length,4);
+ w.document.querySelectorAll('.owner button')[3].click();assert.equal(w.document.querySelectorAll('.owner').length,3);
+ w.document.getElementById('addPayment').click();assert.equal(w.document.querySelectorAll('.payment').length,2);
+ w.document.getElementById('validate').click();assert(w.document.getElementById('issues').textContent.includes('full execution'));
+ console.log('PASS: UI import, worksheet/survey selection, add/remove farmer, add payment, validation feedback.');
+})().catch(e=>{console.error(e);process.exitCode=1});
