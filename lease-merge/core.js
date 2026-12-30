@@ -131,7 +131,7 @@ function validate(d){const errors=[];
   if(Math.abs(num(p['42'])-num(p['43'])-num(p['45']))>.011)errors.push(`Payment ${i+1}: gross − TDS must equal net paid.`);
   if(!p['44']?.trim()||!p['46']?.trim())errors.push(`Payment ${i+1}: enter bank and payment reference.`);gross+=num(p['42']);});
  if(Math.abs(gross-num(d.advanceTotal))>.011)errors.push('Payment gross total must equal verified total advance.');
- const pans=d.owners.map(o=>o.values['12']).filter(Boolean);for(const p of new Set(pans))if(pans.filter(x=>x===p).length>1)errors.push(`PAN ${p} is used for more than one farmer. Remove the repeated farmer or correct the PAN.`);
+ const pans=d.owners.map(o=>o.values['12']).filter(p=>/^[A-Z]{5}\d{4}[A-Z]$/.test(p));for(const p of new Set(pans))if(pans.filter(x=>x===p).length>1)errors.push(`PAN ${p} is used for more than one farmer. Remove the repeated farmer or correct the PAN.`);
  if(d.schedule){const s=d.schedule;if(Math.abs(s.acres-round(num(d.fields['41'])))>.001)errors.push(`Schedule Excel uses ${s.acres} acre, but this survey has ${d.fields['41']}.`);if(Math.abs(s.advance-num(d.advanceTotal))>.5)errors.push(`Schedule Excel uses advance ₹${s.advance}, but this survey has ₹${d.advanceTotal}.`);if(s.pages!==num(d.pages))errors.push(`Schedule Excel uses ${s.pages} folio pages, but this deed has ${d.pages}.`);}
  if(scheduleFor(d).remaining>0)errors.push('Advance exceeds rent for the entire term.');
  if(!d.confirmed)errors.push('Confirm the reviewed details and actual advance payment.');return [...new Set(errors)];

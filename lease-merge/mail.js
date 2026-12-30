@@ -58,8 +58,43 @@ function cleanClone(n){for(const tag of ['bookmarkStart','bookmarkEnd','commentR
  for(const x of [n,...all(n,'p')])for(const a of [...x.attributes||[]])if(['paraId','textId'].includes(a.localName))x.removeAttributeNode(a);return n;}
 
 const props=p=>{let pr=direct(p,'pPr')[0];if(!pr){pr=p.ownerDocument.createElementNS(W,'w:pPr');p.prepend(pr);}return pr;};
+/** Set a page rule in the order Word's schema requires. */
+const RULES=['keepNext','keepLines','pageBreakBefore'];
+function rule(p,name){const pr=props(p),old=direct(pr,name)[0];if(old){old.removeAttributeNS(W,'val');return;}
+ const before=new Set(['pStyle',...RULES.slice(0,RULES.indexOf(name))]),at=[...pr.children].find(x=>!before.has(x.localName));pr.insertBefore(p.ownerDocument.createElementNS(W,'w:'+name),at||null);}
 /** Keep a table's rows on one page, so its heading is never separated from its figures. */
-function keepTogether(table){for(const r of direct(table,'tr').slice(0,-1))for(const p of all(r,'p')){const pr=props(p);if(direct(pr,'keepNext').length)continue;const style=direct(pr,'pStyle')[0];pr.insertBefore(p.ownerDocument.createElementNS(W,'w:keepNext'),style?style.nextSibling:pr.firstChild);}}
+function keepTogether(table){for(const r of direct(table,'tr').slice(0,-1))for(const p of all(r,'p'))rule(p,'keepNext');}
+/** Draft comments make Word shrink every printed page and add a comment list. The template keeps them; the deed does not. */
+async function dropComments(zip,doc){
+ for(const t of ['commentRangeStart','commentRangeEnd'])for(const x of all(doc,t))x.remove();
+ for(const x of all(doc,'commentReference')){const r=x.parentNode;x.remove();if(r.localName==='r'&&![...r.children].some(c=>c.localName!=='rPr'))r.remove();}
+ for(const n of Object.keys(zip.files))if(/^word\/(_rels\/)?(comments\w*|people)\.xml(\.rels)?$/.test(n))zip.remove(n);
+ for(const [part,tag] of [['word/_rels/document.xml.rels','Relationship'],['[Content_Types].xml','Override']]){const f=zip.file(part);if(f)zip.file(part,(await f.async('string')).replace(new RegExp('<'+tag+'\\b[^>]*"/?(?:word/)?(?:comments\\w*|people)\\.xml"[^>]*/>','g'),''));}
+}
+/** Scale tables that are wider than the text, so nothing prints in the right margin. */
+function fitTables(root,room){const at=(n,k)=>Number(n?.getAttributeNS(W,k))||0;
+ for(const t of all(root,'tbl')){const grid=all(direct(t,'tblGrid')[0]||t,'gridCol'),wide=grid.reduce((s,g)=>s+at(g,'w'),0),pr=direct(t,'tblPr')[0],max=room-Math.max(0,at(pr&&direct(pr,'tblInd')[0],'w'));if(!wide||wide<=max)continue;
+  const k=max/wide,scale=n=>n.setAttributeNS(W,'w:w',String(Math.floor(at(n,'w')*k)));grid.forEach(scale);
+  for(const n of [...direct(pr,'tblW'),...all(t,'tcW')])if(n.getAttributeNS(W,'type')==='dxa')scale(n);}}
+/** No clause may break across two pages; headings and short blocks stay with what follows. */
+function paginate(doc){
+ const items=[...all(doc,'body')[0].children].map(n=>({n,p:n.localName==='p',s:n.localName==='p'?text(n).trim():''}));
+ const blank=x=>x.p&&!x.s&&!all(x.n,'sectPr').length&&!all(x.n,'br').length&&!all(x.n,'drawing').length&&!all(x.n,'pict').length;
+ const chain=(from,to)=>{for(let i=from;i<to;i++)if(items[i].p)rule(items[i].n,'keepNext');};
+ const next=(re,from=0)=>items.findIndex((x,i)=>i>=from&&re.test(x.s));
+ const block=(a,b,from=0)=>{const i=next(a,from),j=i<0?-1:next(b,i);if(j>i)chain(i,j);return j;};
+ const pan=/^(Pan No|પાન નં)/;
+ items.forEach((x,i)=>{if(!x.s)return;rule(x.n,'keepLines');
+  const heading=x.s.length<90&&(/:\s*$/.test(x.s)&&!pan.test(x.s)||/[A-Z]{3}/.test(x.s)&&!/[a-z\u0A80-\u0AFF\d]/.test(x.s)||/^(SCHEDULE \d|પ્રથમ અનુસૂચિ|દ્વિતીય અનુસૂચિ|મિલકતનું વર્ણન|અવેજની વિગત|SIGN )/.test(x.s))||/^Note: -/.test(x.s);
+  if(heading){let j=i+1;while(j<items.length-1&&blank(items[j]))j++;chain(i,j);}
+  if(pan.test(x.s)){let j=i-1;while(j>0&&items[j].s&&i-j<4&&!pan.test(items[j].s)&&!/Hereinafter|અવસ્થ/.test(items[j].s))j--;chain(j+1,i);}});
+ const schedule=next(/^SCHEDULE 1$/);block(/^Possession of land/,/^West\b/,Math.max(schedule,0));block(/ચતુરદીસા/,/^પશ્ચિમ/,Math.max(schedule,0));
+ const sign=next(/SIGN\s*\(સહી\)/),company=next(/^M\/s\./,Math.max(sign,0));
+ if(sign>=0)for(let i=sign;i<company;i++)if(/_{5,}/.test(items[i].s))chain(i,i+1);
+ if(company>=0)block(/^M\/s\./,/_{5,}/,company);
+ // Schedules start on a new page by rule, not by a run of empty lines.
+ for(const re of [/^SCHEDULE 1$/,/^SCHEDULE 2$/]){const i=next(re);if(i<0)continue;rule(items[i].n,'pageBreakBefore');for(let j=i-1;j>0&&blank(items[j]);j--)items[j].n.remove();}
+}
 /** One number per farmer, and one fixed tab stop so long names cannot push the line down. */
 function signaturePair(a,b){direct(props(b),'numPr').forEach(x=>x.remove());
  const nodes=all(a,'*'),line=nodes.findIndex(n=>n.localName==='t'&&n.textContent.includes('_____')),tabs=nodes.slice(0,line).filter(t=>t.localName==='tab'&&t.parentNode.localName==='r');if(!tabs.length)return;tabs.slice(0,-1).forEach(t=>t.remove());
@@ -154,8 +189,10 @@ async function merge(buffer,d){
    const c=direct(r,'tc').at(-1);setCell(c,v);const p=all(c,'p')[0],pr=props(p);direct(pr,'jc').forEach(x=>x.remove());const jc=doc.createElementNS(W,'w:jc');jc.setAttributeNS(W,'w:val','right');
    const later=[...pr.children].find(x=>['textDirection','textAlignment','textboxTightWrap','outlineLvl','divId','cnfStyle','rPr','sectPr','pPrChange'].includes(x.localName));pr.insertBefore(jc,later||null);
    if(/Registration/.test(re.source))swap(direct(r,'tc')[0],/(\d+) Pages/,String(d.pages));}}
- for(const t of [rent,pay,stamp])if(t)keepTogether(t);
+ for(const t of [rent,pay,plan,stamp])if(t)keepTogether(t);
  // 6. Footers: English line, then Gujarati line, in each property cell.
+ const size=all(doc,'pgSz').at(-1),edge=all(doc,'pgMar').at(-1),room=['left','right','gutter'].reduce((s,k)=>s-(Number(edge.getAttributeNS(W,k))||0),Number(size.getAttributeNS(W,'w')));
+ fitTables(doc,room);await dropComments(zip,doc);
  const xs=n=>new XMLSerializer().serializeToString(n);let footer=false;const feet=[];
  for(const name of Object.keys(zip.files).filter(n=>/^word\/(footer|header)\d*\.xml$/.test(n))){
   const f=xml(await zip.file(name).async('string')),fp=all(f,'p');const at=fp.findIndex(p=>/^\s*ભાડાપટ્ટાનો કરાર/.test(text(p)));
@@ -163,7 +200,7 @@ async function merge(buffer,d){
    const old=text(p);flatten(p,(_,b)=>b);const parts=[[],[]];let side=0;for(const n of p.getElementsByTagName("*")){if(n.localName==='br')side=1;else if(n.localName==='t')parts[side].push(n);}
    const vals=[value(e),value(g)];if(!parts[0].length||!parts[1].length)return need(-1,'footer '+label);
    vals.forEach((v,j)=>parts[j].forEach((t,x)=>{t.textContent=x?'':v;t.setAttribute('xml:space','preserve');}));add('Footer',label,old,vals.join(' '));});}
-  fp.forEach(p=>flatten(p,resolver('Footer')));feet.push(f);zip.file(name,xs(f));}
+  fp.forEach(p=>flatten(p,resolver('Footer')));fitTables(f,room);feet.push(f);zip.file(name,xs(f));}
  need(footer?0:-1,'footer property table');
  if(d.editsFor==='mail')for(const [i,v] of Object.entries(d.edits))if(ps[+i]&&!dynamic.has(+i))setText(ps[+i],v);
  // Comment markers whose partner was inside a removed block would be invalid.
@@ -173,6 +210,8 @@ async function merge(buffer,d){
  // The finished deed must not ask Word to reopen the old Excel data source.
  const set=zip.file('word/settings.xml');if(set)zip.file('word/settings.xml',(await set.async('string')).replace(/<w:mailMerge>.*?<\/w:mailMerge>/s,''));
  const rel=zip.file('word/_rels/settings.xml.rels');if(rel)zip.file('word/_rels/settings.xml.rels',(await rel.async('string')).replace(/<Relationship\b[^>]*mailMergeSource[^>]*\/>/g,''));
+ if(d.removeHighlight)for(const h of all(doc,'highlight'))h.remove();
+ paginate(doc);
  // 7. Verify the finished document, not the intention.
  const problems=[],full=all(doc,'p').map(text).join('\n')+'\n'+feet.map(text).join('\n');
  if(isMail(doc)||feet.some(isMail))problems.push('Some merge fields were not filled.');

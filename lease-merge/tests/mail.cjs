@@ -30,5 +30,8 @@ const [,,mode,book,file,survey,out]=process.argv;
  for(const o of d.owners)for(const k of ['8','8.1','12','13','13.1'])assert(full.includes(o.values[k].replace(/\s+/g,' ').trim()),k);
  assert.equal((full.match(/Pan No\./g)||[]).length,d.owners.length);assert.equal((full.match(/પાન નં/g)||[]).length,d.owners.length);
  assert(full.includes(d.fields['17'])&&full.includes(d.fields['26']));assert(full.includes('4 January 2027')&&full.includes('commence from 5 January 2027'));assert(full.includes(C.scheduleFor(d).stampRounded.toLocaleString('en-IN')));
+ assert(!Object.keys(z.files).some(n=>/comments|people/.test(n)));for(const n of ['word/_rels/document.xml.rels','[Content_Types].xml'])assert(!/comments|people/.test(await z.file(n).async('string')),n);assert(!C.all(doc,'commentReference').length);
+ for(const t of C.all(doc,'tbl'))assert(C.all(t,'gridCol').reduce((s,g)=>s+Number(g.getAttribute('w:w')),0)<=9405,'table must stay inside the right margin');
+ const body=[...C.all(doc,'body')[0].children].filter(n=>n.localName==='p'&&C.text(n).trim());assert(body.every(p=>C.all(p,'keepLines').length===1),'every clause must stay on one page');assert.equal(C.all(doc,'pageBreakBefore').length,2);
  console.log('PASS merge',survey);
 })().catch(e=>{console.error(e);process.exitCode=1});
