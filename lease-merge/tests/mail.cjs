@@ -1,0 +1,34 @@
+/* Mail-merge engine test. Usage: node tests/mail.cjs merge <workbook> <mail-merge.docx> <survey> <out.docx>
+ *                                node tests/mail.cjs data  <workbook> <schedule.xlsx>
+ *                                node tests/mail.cjs two   <workbook> <mail-merge.docx> <survey>
+ * The modes are independent; run them at the same time.
+ * Private inputs and generated output must never enter git. */
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {JSDOM}=require('jsdom'),{webcrypto}=require('node:crypto');
+const base=path.resolve(__dirname,'..'),dom=new JSDOM('',{runScripts:'outside-only',url:'https://example.test'}),w=dom.window;
+require('./fast-dom.cjs')(w);w.JSZip=require('../../lease-deed/jszip.min.js');Object.defineProperty(w,'crypto',{value:webcrypto});
+for(const f of ['core.js','mail.js'])w.eval(fs.readFileSync(path.join(base,f),'utf8'));
+const C=w.LeaseCore,M=w.LeaseMail,buffer=p=>{const b=fs.readFileSync(p);return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);};
+const [,,mode,book,file,survey,out]=process.argv;
+(async()=>{const sheet=(await C.readWorkbook(buffer(book)))[0],groups=C.groupRecords(sheet);
+ if(mode==='data'){
+  const d=C.createDraft(groups.get('Bhavanipar / 457'));assert.equal(d.fields['17'],'1.53.42');assert.equal(d.fields['26'],'૧-૫૩-૪૨');assert.equal(d.fields['25'],'૪૫૭');assert.equal(C.mismatches(d).length,0);assert.equal(d.payments[0]['43'],'0');
+  const [x]=await C.readSchedules(buffer(file)),s=C.scheduleFor(d);assert.equal(x.survey,'457');assert.equal(x.pages,90);
+  for(const k of ['total','average','consideration','stamp','registration','stampRounded','registrationRounded'])assert(Math.abs(x[k]-s[k])<.01,k+` Excel ${x[k]} page ${s[k]}`);
+  x.rows.forEach((r,i)=>{for(const k of ['rate','gross','adjust','net'])assert(Math.abs(r[k]-s.rows[i][k])<.01,`year ${i+1} ${k}`);});
+  console.log('PASS data: formula equals schedule Excel; stamp',s.stampRounded,'reg',s.registrationRounded);
+  const stamps={};for(const [k,g] of groups){const e=C.createDraft(g);const m=C.mismatches(e);if(m.length)console.log(' ',k,m.map(q=>q.message).join(' | '));const z=C.warnings(e);if(z.length)console.log('  warn',k,z.join(' | '));const v=C.scheduleFor(e).stampRounded;stamps[v]=(stamps[v]||0)+1;}
+  console.log(groups.size,'surveys; stamp duty amounts:',JSON.stringify(stamps));return;}
+ const d=C.createDraft(groups.get('Bhavanipar / '+survey));d.executionDate='2027-01-04';d.effectiveDate='2027-01-05';d.confirmed=true;d.owners.forEach((o,i)=>o.share=i?'0':'100');
+ console.log('validate:',C.validate(d));
+ if(mode==='two'){d.owners[0].share='50';d.owners[1].share='50';const t=C.all(C.xml(await (await M.merge(buffer(file),d)).zip.file('word/document.xml').async('string')),'p').map(C.text).join('\n');assert(t.includes('respective percentage shares')&&t.includes('ટકાવારી મુજબ')&&!t.includes('have given consent letter'));console.log('PASS two rent receivers');return;}
+ console.time('merge');const r=await M.merge(buffer(file),d);console.timeEnd('merge');assert.deepEqual([...r.missing],[]);console.log('problems:',[...r.problems]);
+ for(const x of r.rows)if(x.before!==x.after)console.log(` ${x.where} | ${x.label} | ${x.before.slice(0,50)} => ${x.after.slice(0,50)}`);
+ const buf=Buffer.from(await (await r.zip.generateAsync({type:'uint8array'})));fs.writeFileSync(out,buf);
+ const z=await w.JSZip.loadAsync(buf),doc=C.xml(await z.file('word/document.xml').async('string')),full=C.all(doc,'p').map(C.text).join('\n');
+ assert(!M.isMail(doc));assert(!(await z.file('word/settings.xml').async('string')).includes('mailMerge'));
+ for(const o of d.owners)for(const k of ['8','8.1','12','13','13.1'])assert(full.includes(o.values[k].replace(/\s+/g,' ').trim()),k);
+ assert.equal((full.match(/Pan No\./g)||[]).length,d.owners.length);assert.equal((full.match(/પાન નં/g)||[]).length,d.owners.length);
+ assert(full.includes(d.fields['17'])&&full.includes(d.fields['26']));assert(full.includes('4 January 2027')&&full.includes('commence from 5 January 2027'));assert(full.includes(C.scheduleFor(d).stampRounded.toLocaleString('en-IN')));
+ console.log('PASS merge',survey);
+})().catch(e=>{console.error(e);process.exitCode=1});

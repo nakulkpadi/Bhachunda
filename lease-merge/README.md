@@ -6,12 +6,14 @@ the existing consent form, database, calculator and older lease generator remain
 ## Use
 
 1. Select the XLSX workbook, keeping its numbered second row (including 8.1 and 13.1).
-2. Select the exact original `LEASE DEED DRAFT_9620 for Bhachunda site 13-11-26.docx` supplied for this implementation. A SHA-256 check prevents a revised draft from using stale character mappings.
+2. Select the Word lease file. Any draft with Word mail-merge fields works (`mail.js`). The exact original `LEASE DEED DRAFT_9620 for Bhachunda site 13-11-26.docx` is also still accepted and is checked by SHA-256.
+   Optionally select the survey's rent and stamp duty schedule workbook. Its figures are then used for that survey; acreage, advance and folio pages must agree with the deed.
 3. Choose worksheet and village/survey. Review all property fields and each farmer.
 4. Add/remove farmers. Enter agreed rent shares (must total 100%; zero allowed).
-5. Review actual payment recipients, gross, TDS, net, reference and bank. Shared merged payments appear once; recipients must be checked. Blank values or a dash are not treated as a confirmed zero.
+5. Review actual payment recipients, gross, TDS, net, reference and bank. Shared merged payments appear once; recipients must be checked. A dash or blank TDS becomes zero only when gross and net agree.
 6. Select full execution/effective dates. Excel's day-only dates are not guessed. Enter total advance and its English/Gujarati words.
 7. Review source paragraphs. Edit static clauses, company/signatory text or witnesses if necessary. Corresponding English/Gujarati paragraphs must be edited separately. Dynamic owner/property fields and calculated tables use the form.
+   **Check mail merge** lists every merge field and typed value in the Word file beside the Excel value.
 8. Check details and download DOCX. Save edited drafts as local JSON to continue later.
 9. PDF requires the authenticated converter below. No external conversion provider is used.
 
@@ -26,7 +28,8 @@ the existing consent form, database, calculator and older lease generator remain
 - Chart's Area Sq. Mtr. cell is converted from valid H.Are.Sqm input; other H.Are.Sqm labels retain that format.
 - Rate: ₹55,000/acre/year, compounded 5% every 3 years; final year is 11 months.
 - Advance recovery uses the verified gross advance entered, beginning in year one. Imported payments are never replaced by a presumed two-year amount.
-- Annual average uses 359/12 years, correcting the source's 29.94. Stamp = max(28000, average × .042) + 300, rounded upward to ₹10. Registration = average × 2 × .01 + 100 + pages × 20, rounded upward to ₹10. These implement the user's configured formulas; this is not independent legal verification.
+- Stamp duty follows the client's schedule workbook: average = total / 29.94; stamp = average × 4.2% + 300, or 28,300 when that is not above 28,000; registration = average × 2 × 1% + 100 + pages × 20; both rounded upward to ₹10. This is not independent legal verification.
+- Area is written 1.53.42 in English and ૧-૫૩-૪૨ in Gujarati. The letters પ and ર typed in place of the digits ૫ and ૨ are corrected in number fields.
 - Clauses are not legally rewritten. Source inconsistencies (including renewal wording and English/Gujarati party references) remain available for explicit editing and review.
 - Adding farmers or longer addresses necessarily changes pagination. LibreOffice pagination may differ from Microsoft Word. Install the original fonts and check a converted sample before relying on page counts. Folio page count is a user input, not automatically inferred.
 
@@ -89,5 +92,15 @@ The tests cover all three provided worksheets, merged co-owner/payment handling,
 validation, a three-owner DOCX, date and footer replacement, exact month divisor,
 ZIP-part preservation, UI add/remove flows and PDF input validation.
 
-For new Word template versions, review and regenerate the map deliberately; do not
+The mail-merge tests use the current Master Sheet and are independent, so run them together:
+
+```sh
+node tests/mail.cjs data /private/master.xlsx /private/schedule.xlsx
+node tests/mail.cjs merge /private/master.xlsx /private/mail-merge.docx 457 /private/out.docx
+node tests/mail.cjs two /private/master.xlsx /private/mail-merge.docx 457
+node tests/mail-ui.cjs /private/master.xlsx /private/mail-merge.docx /private/schedule.xlsx
+```
+
+`mail.js` finds text by its wording and refuses a draft when a required line is missing.
+For new versions of the original fixed draft, review and regenerate the map deliberately; do not
 relax the source hash guard or use global numeric search/replace.
