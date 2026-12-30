@@ -64,6 +64,10 @@ function rule(p,name){const pr=props(p),old=direct(pr,name)[0];if(old){old.remov
  const before=new Set(['pStyle',...RULES.slice(0,RULES.indexOf(name))]),at=[...pr.children].find(x=>!before.has(x.localName));pr.insertBefore(p.ownerDocument.createElementNS(W,'w:'+name),at||null);}
 /** Keep a table's rows on one page, so its heading is never separated from its figures. */
 function keepTogether(table){for(const r of direct(table,'tr').slice(0,-1))for(const p of all(r,'p'))rule(p,'keepNext');}
+/** Payment table columns, shared so the cheque date (DT - 18-11-2024) stays on one line. The table keeps its total width. */
+function paymentColumns(table){const share=[2330,950,1080,920,1580,1350,1192],grid=all(direct(table,'tblGrid')[0],'gridCol'),total=grid.reduce((s,g)=>s+Number(g.getAttributeNS(W,'w')),0);if(grid.length!==share.length||!total)return;
+ const w=share.map(x=>Math.round(x*total/9402)),put=(n,v)=>n.setAttributeNS(W,'w:w',String(v));grid.forEach((g,i)=>put(g,w[i]));
+ for(const r of direct(table,'tr')){let i=0;for(const c of direct(r,'tc')){const pr=direct(c,'tcPr')[0],span=Number(pr&&direct(pr,'gridSpan')[0]?.getAttributeNS(W,'val'))||1,tw=pr&&direct(pr,'tcW')[0];if(tw){tw.setAttributeNS(W,'w:type','dxa');put(tw,w.slice(i,i+span).reduce((a,b)=>a+b,0));}i+=span;}}}
 /** The box at the top of the client's schedule workbook: owner, village, survey, area. It sits over columns B to E of the rent table. */
 function ownerBox(plan,v){const doc=plan.ownerDocument,grid=all(direct(plan,'tblGrid')[0],'gridCol').map(g=>Number(g.getAttributeNS(W,'w'))),T=grid.slice(1,5).reduce((a,b)=>a+b,0),cols=[.235,.235,.28].map(k=>Math.round(T*k));cols.push(T-cols[0]-cols[1]-cols[2]);
  const fill=all(plan,'shd')[0]?.getAttributeNS(W,'fill')||'B4C6E7';
@@ -95,8 +99,19 @@ function fitTables(root,room){const at=(n,k)=>Number(n?.getAttributeNS(W,k))||0;
  for(const t of all(root,'tbl')){const grid=all(direct(t,'tblGrid')[0]||t,'gridCol'),wide=grid.reduce((s,g)=>s+at(g,'w'),0),pr=direct(t,'tblPr')[0],max=room-Math.max(0,at(pr&&direct(pr,'tblInd')[0],'w'));if(!wide||wide<=max)continue;
   const k=max/wide,scale=n=>n.setAttributeNS(W,'w:w',String(Math.floor(at(n,'w')*k)));grid.forEach(scale);
   for(const n of [...direct(pr,'tblW'),...all(t,'tcW')])if(n.getAttributeNS(W,'type')==='dxa')scale(n);}}
+/** Line breaks after the last word only push text down: Word leaves a gap there and stretches the last justified line. */
+function tidySpace(doc){
+ for(const p of all(doc,'p')){const parts=all(p,'*').filter(n=>['t','br','cr','tab','drawing','pict','object','sym'].includes(n.localName)&&n.parentNode.localName==='r');
+  if(!parts.some(n=>n.localName!=='br'&&n.localName!=='cr'&&(n.localName!=='t'||n.textContent.trim())))continue;
+  for(let i=parts.length-1;i>=0;i--){const n=parts[i];if(n.localName==='t'&&!n.textContent.trim())continue;if(!/^(br|cr)$/.test(n.localName))break;const type=n.getAttributeNS(W,'type');
+   if(type==='page'||type==='column'){const to=p.nextElementSibling;if(type==='column'||p.parentNode.localName!=='body'||to?.localName!=='p')break;rule(to,'pageBreakBefore');}n.remove();}}
+ // Long clause text is justified throughout, like the clauses around it.
+ const after=['textDirection','textAlignment','textboxTightWrap','outlineLvl','divId','cnfStyle','rPr','sectPr','pPrChange'];
+ for(const p of direct(all(doc,'body')[0],'p')){if(text(p).trim().length<110||all(p,'r').some(r=>direct(r,'tab').length||direct(r,'br').length))continue;const pr=props(p);if(direct(pr,'jc').length)continue;
+  const j=doc.createElementNS(W,'w:jc');j.setAttributeNS(W,'w:val','both');pr.insertBefore(j,[...pr.children].find(x=>after.includes(x.localName))||null);}
+}
 /** No clause may break across two pages; headings and short blocks stay with what follows. */
-function paginate(doc){
+function paginate(doc){tidySpace(doc);
  const items=[...all(doc,'body')[0].children].map(n=>({n,p:n.localName==='p',s:n.localName==='p'?text(n).trim():''}));
  const blank=x=>x.p&&!x.s&&!all(x.n,'sectPr').length&&!all(x.n,'br').length&&!all(x.n,'drawing').length&&!all(x.n,'pict').length;
  const chain=(from,to)=>{for(let i=from;i<to;i++)if(items[i].p)rule(items[i].n,'keepNext');};
@@ -197,7 +212,7 @@ async function merge(buffer,d){
  const rent=table(/Share of the Lease Rent/,'rent share table'),pay=table(/PAYMENT TABLE/,'payment table'),plan=table(/Rent per Acre/,'rent schedule table'),stamp=table(/Stamp Duty Calculation/,'stamp duty table');
  const both=o=>`${tidy(o.values['8'])} / ${tidy(o.values['13'])}`;
  if(rent){const rs=direct(rent,'tr');repeat(rs[1],payers,(c,o,i)=>{setCell(c[0],`${i+1}. / ${gu(i+1)}.`);setCell(c[1],both(o));setCell(c[2],o.share+' %');});rs.slice(2).forEach(r=>r.remove());}
- if(pay){const rs=direct(pay,'tr');repeat(rs[2],d.payments,(c,p)=>[d.owners[+p.owner]?both(d.owners[+p.owner]):'',get('41')+' ACRES',amount(num(p['42'])),num(p['43'])?amount(num(p['43'])):'-',p['44'],amount(num(p['45'])),p['46']].forEach((v,i)=>setCell(c[i],v)));rs.slice(3).forEach(r=>r.remove());}
+ if(pay){const rs=direct(pay,'tr');repeat(rs[2],d.payments,(c,p)=>[d.owners[+p.owner]?both(d.owners[+p.owner]):'',get('41')+' ACRES',amount(num(p['42'])),num(p['43'])?amount(num(p['43'])):'-',p['44'],amount(num(p['45'])),p['46']].forEach((v,i)=>setCell(c[i],v)));rs.slice(3).forEach(r=>r.remove());paymentColumns(pay);}
  const s=scheduleFor(d);
  if(plan){let grand=false;for(const r of direct(plan,'tr')){const c=direct(r,'tc'),n=Number(text(c[0]).trim());
   if(Number.isInteger(n)&&n>=1&&n<=30&&c.length>=7){const x=s.rows[n-1];[Number(s.acres).toFixed(3),whole(x.rate),whole(x.gross),x.adjust?whole(x.adjust):'-',whole(x.net)].forEach((v,i)=>setCell(c[i+2],v));}
