@@ -18,5 +18,10 @@ const set=(label,v)=>{const l=[...w.document.querySelectorAll('label')].find(x=>
  set('હે.આરે.','૧-૭૩-૪૨');$('validate').click();assert($('issues').textContent.includes('H.Are.Sq.m differ'));[...$('issues').querySelectorAll('button')].find(b=>b.textContent==='Use 1.53.42').click();assert(!$('issues').textContent.includes('differ'));
  const pan=[...w.document.querySelectorAll('.owner')[1].querySelectorAll('label')].find(l=>/· 12$/.test(l.firstChild.textContent)).querySelector('input').value;assert(pan.length===10);
  await $('checkMerge').onclick();const t=$('mergeReport').textContent;assert(t.includes('will be corrected')&&t.includes(pan),t.slice(0,300));
+ // The downloaded Word file carries the office stamp box in its headers and the owner box above the rent table.
+ let out;w.URL.createObjectURL=b=>{out=b;return '#';};w.URL.revokeObjectURL=()=>{};$('confirmed').checked=true;$('confirmed').onchange({target:$('confirmed')});
+ await $('word').onclick();assert(out,$('status').textContent+' '+$('issues').textContent);const zip=await w.JSZip.loadAsync(out.arrayBuffer?await out.arrayBuffer():out),heads=Object.keys(zip.files).filter(n=>/header\d*\.xml$/.test(n));
+ assert(heads.length);for(const h of heads){const s=await zip.file(h).async('string');assert(s.includes('>NLY<')&&s.includes('>2027<'),h);}
+ assert((await zip.file('word/document.xml').async('string')).includes('Owner Name'));if(process.argv[5])fs.writeFileSync(process.argv[5],await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'}));
  console.log('PASS page:',$('mergeReport').querySelectorAll('tr').length-1,'rows;',[...$('mergeReport').querySelectorAll('.notice')].map(x=>x.textContent).join(' / '));
 })().catch(e=>{console.error(e);process.exitCode=1});

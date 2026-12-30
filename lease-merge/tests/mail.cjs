@@ -17,9 +17,11 @@ const [,,mode,book,file,survey,out]=process.argv;
   for(const k of ['total','average','consideration','stamp','registration','stampRounded','registrationRounded'])assert(Math.abs(x[k]-s[k])<.01,k+` Excel ${x[k]} page ${s[k]}`);
   x.rows.forEach((r,i)=>{for(const k of ['rate','gross','adjust','net'])assert(Math.abs(r[k]-s.rows[i][k])<.01,`year ${i+1} ${k}`);});
   console.log('PASS data: formula equals schedule Excel; stamp',s.stampRounded,'reg',s.registrationRounded);
+  d.plan={1:{adjust:'200000'},4:{rate:'60000'}};const q=C.scheduleFor(d);assert.deepEqual([...q.rows.slice(0,3).map(r=>r.adjust)],[200000,208450,8450]);assert.equal(q.rows[5].rate,60000);assert(Math.abs(q.rows[6].rate-63000)<.01);assert.equal(q.remaining,0);
+  d.plan={1:{adjust:'300000'}};assert(C.validate(d).some(m=>/^Schedule year 1/.test(m)));d.plan={};
   const stamps={};for(const [k,g] of groups){const e=C.createDraft(g);const m=C.mismatches(e);if(m.length)console.log(' ',k,m.map(q=>q.message).join(' | '));const z=C.warnings(e);if(z.length)console.log('  warn',k,z.join(' | '));const v=C.scheduleFor(e).stampRounded;stamps[v]=(stamps[v]||0)+1;}
   console.log(groups.size,'surveys; stamp duty amounts:',JSON.stringify(stamps));return;}
- const d=C.createDraft(groups.get('Bhavanipar / '+survey));d.executionDate='2027-01-04';d.effectiveDate='2027-01-05';d.confirmed=true;d.owners.forEach((o,i)=>o.share=i?'0':'100');
+ const d=C.createDraft(groups.get('Bhavanipar / '+survey));d.executionDate='2027-01-04';d.effectiveDate='2027-01-05';d.confirmed=true;d.stamp='NLY';d.owners.forEach((o,i)=>o.share=i?'0':'100');
  console.log('validate:',C.validate(d));
  if(mode==='two'){d.owners[0].share='50';d.owners[1].share='50';const t=C.all(C.xml(await (await M.merge(buffer(file),d)).zip.file('word/document.xml').async('string')),'p').map(C.text).join('\n');assert(t.includes('respective percentage shares')&&t.includes('ટકાવારી મુજબ')&&!t.includes('have given consent letter'));console.log('PASS two rent receivers');return;}
  console.time('merge');const r=await M.merge(buffer(file),d);console.timeEnd('merge');assert.deepEqual([...r.missing],[]);console.log('problems:',[...r.problems]);
@@ -32,6 +34,8 @@ const [,,mode,book,file,survey,out]=process.argv;
  assert(full.includes(d.fields['17'])&&full.includes(d.fields['26']));assert(full.includes('4 January 2027')&&full.includes('commence from 5 January 2027'));assert(full.includes(C.scheduleFor(d).stampRounded.toLocaleString('en-IN')));
  assert(!Object.keys(z.files).some(n=>/comments|people/.test(n)));for(const n of ['word/_rels/document.xml.rels','[Content_Types].xml'])assert(!/comments|people/.test(await z.file(n).async('string')),n);assert(!C.all(doc,'commentReference').length);
  for(const t of C.all(doc,'tbl'))assert(C.all(t,'gridCol').reduce((s,g)=>s+Number(g.getAttribute('w:w')),0)<=9405,'table must stay inside the right margin');
+ const box=C.all(doc,'tbl').find(t=>/Owner Name/.test(C.text(t)));assert.deepEqual([...C.all(box,'tc')].map(C.text).filter((_,i)=>i%2),[d.owners[0].values['8.1'].trim(),d.fields['19'],d.fields['18'],d.fields['20'],String(d.fields['17'].split('.').reduce((s,x,i)=>s+x*[10000,100,1][i],0)),d.fields['21'],String(C.scheduleFor(d).acres)],'owner box above the rent table');assert.equal(box.nextElementSibling.nextElementSibling.localName,'tbl');
+ const head=C.xml(await z.file('word/header1.xml').async('string')),cells=C.all(head,'tc').map(C.text);assert.deepEqual([...cells],['NLY','','','','2027'],'stamp box on every page');
  const body=[...C.all(doc,'body')[0].children].filter(n=>n.localName==='p'&&C.text(n).trim());assert(body.every(p=>C.all(p,'keepLines').length===1),'every clause must stay on one page');assert.equal(C.all(doc,'pageBreakBefore').length,2);
  console.log('PASS merge',survey);
 })().catch(e=>{console.error(e);process.exitCode=1});

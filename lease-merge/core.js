@@ -19,7 +19,12 @@ function areaParts(s){const t=ascii(fixGu(s,true)).replace(/\s/g,'');const m=t.m
  if(/^\d{4,7}$/.test(t)){const n=+t;return [String(Math.floor(n/10000)),String(Math.floor(n/100)%100).padStart(2,'0'),String(n%100).padStart(2,'0')];}return null;}
 const areaAcres=s=>{const p=areaParts(s);return p?(+p[0]*10000+ +p[1]*100+ +p[2])/4046.856:NaN;};
 /** House format: English 1.53.42, Gujarati ૧-૫૩-૪૨, all other Gujarati numbers in Gujarati digits. */
-function normalizeDraft(d){const f=d.fields;
+function normalizeDraft(d){
+ // A line break typed inside an Excel cell is only layout; in the deed it is one line.
+ const line=(o,k)=>{if(typeof o[k]==='string'&&/[\r\n]/.test(o[k]))o[k]=o[k].replace(/\s*[\r\n]+\s*/g,' ').trim();};
+ for(const k of [2,3,4,5,6,7,17,18,19,20,21,22,23,24,25,26,31,32,33,34,35,36,37,38,39,40,41,48])line(d.fields,k);
+ for(const o of d.owners||[])for(const k of ['8','8.1','9','11','12','13','13.1','14','15','16'])line(o.values,k);
+const f=d.fields;
  const en=areaParts(f['17']),g=areaParts(f['26']);if(en)f['17']=en.join('.');if(g)f['26']=gu(g.join('-'));
  for(const k of ['25','32'])if(f[k])f[k]=gu(fixGu(f[k],true));
  for(const k of ['37','38','39','40'])if(f[k])f[k]=fixGu(f[k]);
@@ -81,13 +86,18 @@ function createDraft(records){
 /** Same formulas as the client's schedule workbook ("457 schedual.xlsx"), including its 29.94 divisor.
  * Nothing is rounded until display, as in Excel. ROUNDUP(x,-1) = next ₹10. */
 const DIVISOR=29.94,up10=x=>Math.ceil(x/10-1e-9)*10;
-function schedule(acres,advance,pages){let remaining=advance,total=0;const rows=[];
- for(let y=1;y<=30;y++){const rate=55000*1.05**Math.floor((y-1)/3),gross=acres*rate*(y===30?11/12:1),adjust=Math.min(remaining,gross);remaining=round(remaining-adjust);total+=gross;rows.push({rate,gross,adjust,net:gross-adjust});}
+function schedule(acres,advance,pages,plan={}){
+ // plan = corrections: {year:{rate,adjust}}. As in Excel, a new rate carries into the following years; the other years recover what is left of the advance.
+ const own=(y,k)=>{const v=plan[y]?.[k];return v===undefined||v===''?undefined:num(v);};
+ let remaining=round(advance-Array.from({length:30},(_,i)=>own(i+1,'adjust')||0).reduce((a,b)=>a+b,0)),total=0,rate=55000;const rows=[];
+ for(let y=1;y<=30;y++){if(y>1&&(y-1)%3===0)rate*=1.05;rate=own(y,'rate')??rate;const gross=acres*rate*(y===30?11/12:1),fixed=own(y,'adjust');
+  if(fixed!==undefined){total+=gross;rows.push({rate,gross,adjust:fixed,net:gross-fixed});continue;}
+  const adjust=Math.max(0,Math.min(remaining,gross));remaining=round(remaining-adjust);total+=gross;rows.push({rate,gross,adjust,net:gross-adjust});}
  const average=total/DIVISOR,consideration=average*2,stamp=average*.042+300,registration=consideration*.01+100+20*pages;
  return {acres,advance,rows,total,divisor:DIVISOR,average,consideration,stamp,registration,stampRounded:up10(stamp>28000?stamp:28300),registrationRounded:up10(registration),remaining};
 }
 /** An uploaded schedule workbook wins over the built-in formula. */
-const scheduleFor=d=>d.schedule||schedule(round(num(d.fields['41'])),num(d.advanceTotal),num(d.pages));
+const scheduleFor=d=>d.schedule||schedule(round(num(d.fields['41'])),num(d.advanceTotal),num(d.pages),d.plan);
 /** Read one or more survey schedules (one per sheet) with their stamp duty figures. */
 async function readSchedules(buffer){const out=[];
  for(const {name,rows} of await readGrids(buffer)){
@@ -109,7 +119,8 @@ function mismatches(d){const same=s=>ascii(fixGu(s,true)).toLowerCase().replace(
 /** Worth a look, but not a reason to stop. */
 function warnings(d){const out=[],a=areaAcres(d.fields['17']),x=num(d.fields['41']);
  if(Number.isFinite(a)&&x>0&&Math.abs(a-x)>.02)out.push(`Area ${d.fields['17']} is ${a.toFixed(2)} acre, but the Excel acre is ${x}. Rent and stamp duty use ${x}.`);
- const s=scheduleFor(d);if(s.stampRounded<28300)out.push(`The Excel formula gives stamp duty ₹${s.stampRounded}, below the ₹28,300 minimum. Check this before payment.`);return out;}
+ const s=scheduleFor(d);if(s.stampRounded<28300)out.push(`The Excel formula gives stamp duty ₹${s.stampRounded}, below the ₹28,300 minimum. Check this before payment.`);
+ if(Object.values(d.plan||{}).some(x=>x.rate!==undefined&&x.rate!==''))out.push('You changed the rent per acre. The rent clause in the deed still says ₹55,000 with 5% every three years; correct it in Clauses.');return out;}
 function validate(d){const errors=[];
  if(!d.executionDate||!d.effectiveDate)errors.push('Choose full execution and effective dates; Excel day numbers are not full dates.');
  for(const k of ['17','18','19','20','21','22','23','24','25','26','31','32','33','34','35','36','37','38','39','40','41'])if(!d.fields[k]?.trim())errors.push('Missing property field '+k+'.');
@@ -133,7 +144,9 @@ function validate(d){const errors=[];
  if(Math.abs(gross-num(d.advanceTotal))>.011)errors.push('Payment gross total must equal verified total advance.');
  const pans=d.owners.map(o=>o.values['12']).filter(p=>/^[A-Z]{5}\d{4}[A-Z]$/.test(p));for(const p of new Set(pans))if(pans.filter(x=>x===p).length>1)errors.push(`PAN ${p} is used for more than one farmer. Remove the repeated farmer or correct the PAN.`);
  if(d.schedule){const s=d.schedule;if(Math.abs(s.acres-round(num(d.fields['41'])))>.001)errors.push(`Schedule Excel uses ${s.acres} acre, but this survey has ${d.fields['41']}.`);if(Math.abs(s.advance-num(d.advanceTotal))>.5)errors.push(`Schedule Excel uses advance ₹${s.advance}, but this survey has ₹${d.advanceTotal}.`);if(s.pages!==num(d.pages))errors.push(`Schedule Excel uses ${s.pages} folio pages, but this deed has ${d.pages}.`);}
- if(scheduleFor(d).remaining>0)errors.push('Advance exceeds rent for the entire term.');
+ const plan=scheduleFor(d);plan.rows.forEach((r,i)=>{if(!(r.rate>0))errors.push(`Schedule year ${i+1}: enter the rent per acre.`);if(!(r.adjust>=0)||r.adjust>r.gross+.5)errors.push(`Schedule year ${i+1}: advance recovery must be between 0 and that year's rent.`);});
+ if(plan.remaining<-.5)errors.push('Schedule: the advance recovered is more than the total advance.');
+ if(plan.remaining>0)errors.push(d.plan&&Object.keys(d.plan).length?`Schedule: ₹${plan.remaining} of the advance is not recovered in any year.`:'Advance exceeds rent for the entire term.');
  if(!d.confirmed)errors.push('Confirm the reviewed details and actual advance payment.');return [...new Set(errors)];
 }
 /** Replace character spans across runs, preserving unaffected fonts and paragraph layout. */

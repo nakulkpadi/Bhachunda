@@ -64,6 +64,13 @@ function rule(p,name){const pr=props(p),old=direct(pr,name)[0];if(old){old.remov
  const before=new Set(['pStyle',...RULES.slice(0,RULES.indexOf(name))]),at=[...pr.children].find(x=>!before.has(x.localName));pr.insertBefore(p.ownerDocument.createElementNS(W,'w:'+name),at||null);}
 /** Keep a table's rows on one page, so its heading is never separated from its figures. */
 function keepTogether(table){for(const r of direct(table,'tr').slice(0,-1))for(const p of all(r,'p'))rule(p,'keepNext');}
+/** The box at the top of the client's schedule workbook: owner, village, survey, area. It sits over columns B to E of the rent table. */
+function ownerBox(plan,v){const doc=plan.ownerDocument,grid=all(direct(plan,'tblGrid')[0],'gridCol').map(g=>Number(g.getAttributeNS(W,'w'))),T=grid.slice(1,5).reduce((a,b)=>a+b,0),cols=[.235,.235,.28].map(k=>Math.round(T*k));cols.push(T-cols[0]-cols[1]-cols[2]);
+ const fill=all(plan,'shd')[0]?.getAttributeNS(W,'fill')||'B4C6E7';
+ const cell=(w,bold,blue,span)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span?`<w:gridSpan w:val="${span}"/>`:''}${blue?`<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`:''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:eastAsia="Times New Roman" w:hAnsi="Calibri" w:cs="Calibri"/>${bold?'<w:b/><w:bCs/>':''}<w:color w:val="000000"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr><w:t xml:space="preserve"></w:t></w:r></w:p></w:tc>`;
+ const row=c=>`<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="290"/></w:trPr>${c}</w:tr>`,line=n=>`<w:${n} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
+ const x=xml(`<w:body xmlns:w="${W}"><w:tbl><w:tblPr><w:tblW w:w="${T}" w:type="dxa"/><w:tblInd w:w="${grid[0]}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(line).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="40" w:type="dxa"/><w:right w:w="40" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cols.map(c=>`<w:gridCol w:w="${c}"/>`).join('')}</w:tblGrid>${row(cell(cols[0],1,1)+cell(T-cols[0],1,1,3))}${row(cols.map((c,i)=>cell(c,i%2===0)).join('')).repeat(3)}</w:tbl><w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="0" w:line="160" w:lineRule="exact"/></w:pPr></w:p></w:body>`);
+ all(x,'t').forEach((t,i)=>t.textContent=v[i]);for(const n of [...x.documentElement.children])plan.parentNode.insertBefore(doc.importNode(n,true),plan);}
 /** Draft comments make Word shrink every printed page and add a comment list. The template keeps them; the deed does not. */
 async function dropComments(zip,doc){
  for(const t of ['commentRangeStart','commentRangeEnd'])for(const x of all(doc,t))x.remove();
@@ -71,6 +78,18 @@ async function dropComments(zip,doc){
  for(const n of Object.keys(zip.files))if(/^word\/(_rels\/)?(comments\w*|people)\.xml(\.rels)?$/.test(n))zip.remove(n);
  for(const [part,tag] of [['word/_rels/document.xml.rels','Relationship'],['[Content_Types].xml','Override']]){const f=zip.file(part);if(f)zip.file(part,(await f.async('string')).replace(new RegExp('<'+tag+'\\b[^>]*"/?(?:word/)?(?:comments\\w*|people)\\.xml"[^>]*/>','g'),''));}
 }
+/** Office stamp box at the top right of every page: office code, three empty boxes for handwriting, year.
+ * It is a normal part of the header, so text always starts below it, even if someone prints with other margins.
+ * STAMP_TOP keeps it clear of printers that place the page up to half an inch too high. */
+const STAMP_TOP=820;
+function stampBox(root,code,year){
+ const cell=(w,t,span)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span?`<w:gridSpan w:val="${span}"/>`:''}<w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="center"/></w:pPr>${t?`<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:color w:val="404040"/><w:sz w:val="26"/></w:rPr><w:t></w:t></w:r>`:''}</w:p></w:tc>`;
+ const row=(h,c)=>`<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${h}" w:hRule="exact"/></w:trPr>${c}</w:tr>`,cols=[1480,820,1100],wide=3400;
+ const line=(n,z)=>`<w:${n} w:val="single" w:sz="${z}" w:space="0" w:color="404040"/>`;
+ const t=xml(`<w:tbl xmlns:w="${W}"><w:tblPr><w:tblW w:w="${wide}" w:type="dxa"/><w:jc w:val="right"/><w:tblBorders>${line('top',12)}${line('left',12)}${line('bottom',12)}${line('right',12)}${line('insideH',8)}${line('insideV',8)}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cols.map(c=>`<w:gridCol w:w="${c}"/>`).join('')}</w:tblGrid>${row(320,cell(wide,1,3))}${row(580,cols.map(c=>cell(c)).join(''))}${row(320,cell(wide,1,3))}</w:tbl>`);
+ const node=root.ownerDocument.importNode(t.documentElement,true),ts=all(node,'t');ts[0].textContent=code;ts[1].textContent=year;root.insertBefore(node,root.firstChild);
+ // The empty header line below the box takes almost no height.
+ for(const p of direct(root,'p'))if(!text(p).trim()&&!all(p,'drawing').length&&!all(p,'pict').length){const pr=props(p);direct(pr,'spacing').forEach(x=>x.remove());for(const t of all(p,'tab'))if(t.parentNode.localName==='r')t.remove();const s=root.ownerDocument.createElementNS(W,'w:spacing');for(const [k,v] of [['before','0'],['after','0'],['line','20'],['lineRule','exact']])s.setAttributeNS(W,'w:'+k,v);pr.insertBefore(s,[...pr.children].find(x=>['ind','contextualSpacing','mirrorIndents','suppressOverlap','jc','textDirection','textAlignment','textboxTightWrap','outlineLvl','divId','cnfStyle','rPr','sectPr','pPrChange'].includes(x.localName))||null);}}
 /** Scale tables that are wider than the text, so nothing prints in the right margin. */
 function fitTables(root,room){const at=(n,k)=>Number(n?.getAttributeNS(W,k))||0;
  for(const t of all(root,'tbl')){const grid=all(direct(t,'tblGrid')[0]||t,'gridCol'),wide=grid.reduce((s,g)=>s+at(g,'w'),0),pr=direct(t,'tblPr')[0],max=room-Math.max(0,at(pr&&direct(pr,'tblInd')[0],'w'));if(!wide||wide<=max)continue;
@@ -193,15 +212,19 @@ async function merge(buffer,d){
  // 6. Footers: English line, then Gujarati line, in each property cell.
  const size=all(doc,'pgSz').at(-1),edge=all(doc,'pgMar').at(-1),room=['left','right','gutter'].reduce((s,k)=>s-(Number(edge.getAttributeNS(W,k))||0),Number(size.getAttributeNS(W,'w')));
  fitTables(doc,room);await dropComments(zip,doc);
- const xs=n=>new XMLSerializer().serializeToString(n);let footer=false;const feet=[];
+ if(plan&&!tables.some(t=>/Owner Name/i.test(text(t)))){const h=LeaseCore.areaParts(d.fields['17']),v=['Owner Name',payers.map(o=>tidy(o.values['8.1']||o.values['8']||'')).join(', '),'Village',get('19'),'Survey No.',get('18'),'Taluka',get('20'),'Area Sq. Mtr.',h?String(Number(h[0])*10000+Number(h[1])*100+Number(h[2])):'','District',get('21'),'Acres',String(s.acres)];
+  // Keep one empty line between the rent table and the stamp duty table; more would end up at the top of a page.
+  for(let n=plan.nextElementSibling,k=0;n&&n.localName==='p'&&!text(n).trim()&&!all(n,'drawing').length&&!all(n,'sectPr').length;){const next=n.nextElementSibling;if(k++)n.remove();n=next;}
+  ownerBox(plan,v);for(let i=0;i<v.length;i+=2)add('Schedule box',v[i],'',v[i+1]);}
+ const xs=n=>new XMLSerializer().serializeToString(n);let footer=false,stamped=0;const feet=[];
  for(const name of Object.keys(zip.files).filter(n=>/^word\/(footer|header)\d*\.xml$/.test(n))){
   const f=xml(await zip.file(name).async('string')),fp=all(f,'p');const at=fp.findIndex(p=>/^\s*ભાડાપટ્ટાનો કરાર/.test(text(p)));
   const start=at<0?-1:at+1;if(start>=0){footer=true;[['Village','19','24'],['Survey','18','25'],['Khata','31','32'],['Area','17','26'],['Acre','41','48']].forEach(([label,e,g],i)=>{const p=fp[start+i];if(!p)return need(-1,'footer '+label);
    const old=text(p);flatten(p,(_,b)=>b);const parts=[[],[]];let side=0;for(const n of p.getElementsByTagName("*")){if(n.localName==='br')side=1;else if(n.localName==='t')parts[side].push(n);}
    const vals=[value(e),value(g)];if(!parts[0].length||!parts[1].length)return need(-1,'footer '+label);
    vals.forEach((v,j)=>parts[j].forEach((t,x)=>{t.textContent=x?'':v;t.setAttribute('xml:space','preserve');}));add('Footer',label,old,vals.join(' '));});}
-  fp.forEach(p=>flatten(p,resolver('Footer')));fitTables(f,room);feet.push(f);zip.file(name,xs(f));}
- need(footer?0:-1,'footer property table');
+  fp.forEach(p=>flatten(p,resolver('Footer')));fitTables(f,room);if(d.stamp&&/header\d*\.xml$/.test(name)){stampBox(f.documentElement,d.stamp,String(d.executionDate||'').slice(0,4));stamped++;}feet.push(f);zip.file(name,xs(f));}
+ need(footer?0:-1,'footer property table');if(d.stamp){need(stamped?0:-1,'page header for the office stamp box');for(const m of all(doc,'pgMar'))m.setAttributeNS(W,'w:header',String(STAMP_TOP));}
  if(d.editsFor==='mail')for(const [i,v] of Object.entries(d.edits))if(ps[+i]&&!dynamic.has(+i))setText(ps[+i],v);
  // Comment markers whose partner was inside a removed block would be invalid.
  const ids=t=>new Set(all(doc,t).map(x=>x.getAttributeNS(W,'id')));

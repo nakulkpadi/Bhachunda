@@ -1,6 +1,8 @@
 'use strict';
 const C=LeaseCore,$=id=>document.getElementById(id);
 let sheets=[],groups=new Map(),drafts=new Map(),draft=null,labels={},template=null,map=null,sourceParagraphs=[],mail=null,templateError='',schedules=[];
+/** Office code for the stamp box at the top right of every page; the year comes from the execution date. */
+const stamped=()=>({...draft,stamp:'NLY'});
 const status=(s,error=false)=>{$('status').textContent=s;$('status').className='notice'+(error?' error':'');};
 function field(container,label,value,onchange,type='text'){
  const l=document.createElement('label');l.textContent=label;const el=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')el.type=type;el.value=value??'';el.addEventListener('input',()=>{onchange(el.value);draft.confirmed=false;$('confirmed').checked=false;});l.append(el);container.append(l);return el;}
@@ -45,7 +47,7 @@ function check(){C.normalizeDraft(draft);render();const errors=C.validate(draft)
  $('issues').className='';list(errors,'error');list(C.warnings(draft),'warn');if(!errors.length){const p=document.createElement('p');p.className='notice';p.textContent='All required checks passed.';$('issues').prepend(p);}return !errors.length;}
 async function checkMerge(){const box=$('mergeReport');box.replaceChildren();const say=(t,cls='')=>{const p=document.createElement('p');p.className='notice '+cls;p.textContent=t;box.append(p);};
  if(!template)return say(templateError?'Word file not accepted: '+templateError:'Upload the Word file first.','error');if(!mail)return say('This Word file has no mail merge fields to check.');
- C.normalizeDraft(draft);render();say('Checking…');try{const r=await LeaseMail.merge(template,draft);box.replaceChildren();
+ C.normalizeDraft(draft);render();say('Checking…');try{const r=await LeaseMail.merge(template,stamped());box.replaceChildren();
   const seen=new Map();for(const x of r.rows){const k=[x.label,x.before,x.after,/^Farmer/.test(x.where)?x.where:''].join('|');if(seen.has(k))seen.get(k).count++;else seen.set(k,{...x,count:1});}
   const rows=[...seen.values()].map(x=>({...x,state:!x.after?'Blank':x.before===x.after?'Same':'Will change'})),n=s=>rows.filter(x=>x.state===s).length;
   r.problems.forEach(t=>say(t,'error'));say(`${n('Same')} already correct · ${n('Will change')} will be corrected from Excel · ${n('Blank')} blank`,n('Blank')?'warn':'');
@@ -56,7 +58,7 @@ $('checkMerge').onclick=checkMerge;
 $('validate').onclick=check;
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 function filename(ext){return `Lease_${draft.fields['19']}_${draft.fields['18']}_${draft.executionDate}`.replace(/[^\w.-]/g,'_')+'.'+ext;}
-async function generate(pdf){if(!check())return status('Correct the highlighted issues before exporting.',true);$('word').disabled=$('pdf').disabled=true;try{status('Preparing the complete original Word deed…');let blob;if(mail){const r=await LeaseMail.merge(template,draft);if(r.missing.length||r.problems.length)throw Error([...r.missing.map(x=>'Not found in Word: '+x),...r.problems].join('\n'));blob=await r.blob();}else blob=await C.mergeDocx(template,map,draft);
+async function generate(pdf){if(!check())return status('Correct the highlighted issues before exporting.',true);$('word').disabled=$('pdf').disabled=true;try{status('Preparing the complete original Word deed…');let blob;if(mail){const r=await LeaseMail.merge(template,stamped());if(r.missing.length||r.problems.length)throw Error([...r.missing.map(x=>'Not found in Word: '+x),...r.problems].join('\n'));blob=await r.blob();}else blob=await C.mergeDocx(template,map,draft);
  if(!pdf){download(blob,filename('docx'));status('Word document created. Original styles, images, headers and footers are retained.');return;}
  const endpoint=$('endpoint').value.trim(),token=$('token').value;if(!endpoint||!token){download(blob,filename('docx'));status('A web page cannot make this PDF by itself, so your Word deed was downloaded. Open it in Word and choose File > Save As > PDF, or use the Lease Deed Studio desktop app.');return;}const url=new URL(endpoint);if(url.protocol!=='https:'&&url.hostname!=='localhost'&&url.hostname!=='127.0.0.1')throw Error('Use an HTTPS converter.');
  status('Converting Word to PDF on your server…');const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Authorization':'Bearer '+token},body:blob,signal:AbortSignal.timeout(120000)});if(!response.ok)throw Error('PDF server rejected conversion ('+response.status+').');if(!response.headers.get('content-type')?.includes('application/pdf'))throw Error('Server did not return a PDF.');download(await response.blob(),filename('pdf'));status('PDF converted and downloaded. Check pagination against your Word document.');
