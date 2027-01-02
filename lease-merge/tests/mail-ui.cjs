@@ -1,7 +1,7 @@
 /* Page test. Usage: node tests/mail-ui.cjs <workbook> <mail-merge.docx> <schedule.xlsx> (survey 457) */
 const {JSDOM}=require('jsdom'),fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const root=path.resolve(__dirname,'..'),dom=new JSDOM(fs.readFileSync(root+'/index.html','utf8'),{runScripts:'outside-only',url:'https://example.test'}),w=dom.window,$=id=>w.document.getElementById(id);
-require('./fast-dom.cjs')(w);w.JSZip=require('../../lease-deed/jszip.min.js');for(const f of ['core.js','mail.js','app.js'])w.eval(fs.readFileSync(root+'/'+f,'utf8'));
+require('./fast-dom.cjs')(w);w.JSZip=require('../../lease-deed/jszip.min.js');for(const f of ['core.js','mail.js','nfa.js','app.js'])w.eval(fs.readFileSync(root+'/'+f,'utf8'));
 const file=p=>{const b=fs.readFileSync(p);return {name:path.basename(p),size:b.length,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)};};
 const set=(label,v)=>{const l=[...w.document.querySelectorAll('label')].find(x=>x.textContent.startsWith(label));const el=l.querySelector('input,select');el.value=v;el.dispatchEvent(new w.Event('input'));};
 (async()=>{const [,,book,word,plan]=process.argv;
@@ -23,5 +23,8 @@ const set=(label,v)=>{const l=[...w.document.querySelectorAll('label')].find(x=>
  await $('word').onclick();assert(out,$('status').textContent+' '+$('issues').textContent);const zip=await w.JSZip.loadAsync(out.arrayBuffer?await out.arrayBuffer():out),heads=Object.keys(zip.files).filter(n=>/header\d*\.xml$/.test(n));
  assert(heads.length);for(const h of heads){const s=await zip.file(h).async('string');assert(s.includes('>NLY<')&&s.includes('>2027<'),h);}
  assert((await zip.file('word/document.xml').async('string')).includes('Owner Name'));if(process.argv[5])fs.writeFileSync(process.argv[5],await zip.generateAsync({type:'nodebuffer',compression:'DEFLATE'}));
+ // Excel export: named after the survey number, with the uploaded schedule's figures.
+ let saved;const make=w.document.createElement.bind(w.document);w.document.createElement=t=>{const e=make(t);if(t==='a')e.click=()=>saved=e.download;return e;};out=null;w.Blob=Blob;await $('nfa').onclick();assert.equal(saved,'457 NFA Sheet.xlsx');assert($('nfaStatus').textContent.startsWith('Downloaded')&&!$('nfaStatus').textContent.includes('Check the farmers'));
+ const book2=await w.JSZip.loadAsync(out.arrayBuffer?await out.arrayBuffer():out),wb=await book2.file('xl/workbook.xml').async('string');assert(wb.includes('name="NFA details"')&&wb.includes('name="457"'));assert((await book2.file('xl/worksheets/sheet2.xml').async('string')).includes('<v>28300</v>'));if(process.argv[6])fs.writeFileSync(process.argv[6],await book2.generateAsync({type:'nodebuffer'}));
  console.log('PASS page:',$('mergeReport').querySelectorAll('tr').length-1,'rows;',[...$('mergeReport').querySelectorAll('.notice')].map(x=>x.textContent).join(' / '));
 })().catch(e=>{console.error(e);process.exitCode=1});
